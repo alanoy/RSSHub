@@ -3,11 +3,10 @@ import { load } from 'cheerio';
 import type { DataItem, Route } from '@/types';
 import cache from '@/utils/cache';
 import got from '@/utils/got';
-import { parseDate } from '@/utils/parse-date';
 import { getRouteLimit } from '@/utils/route-limit';
-import timezone from '@/utils/timezone';
+import { parseDateStrict } from '@/utils/time';
 
-export const handler = async (ctx) => {
+const handler = async (ctx) => {
     const { category = 'xwdt' } = ctx.req.param();
     const limit = getRouteLimit(ctx, 16);
 
@@ -26,18 +25,18 @@ export const handler = async (ctx) => {
 
             const a = $item.find('a');
             const link = a.prop('href');
-            const pubDate = parseDate($item.find('span.time').text().trim(), 'YYYY-MM-DD', true);
+            const pubDate = parseDateStrict($item.find('span.time').text(), 'YYYY-MM-DD', 8);
 
             return {
                 title: a.text(),
-                pubDate: Number.isFinite(pubDate.getTime()) ? timezone(pubDate, 8) : undefined,
+                pubDate,
                 link: link!.startsWith('http') ? link : new URL(link!, rootUrl).href,
             };
         });
 
     items = await Promise.all(
         items.map((item) =>
-            cache.tryGet(item.link!, async () => {
+            cache.tryGet(`hust:gs:article:v2:${item.link}`, async () => {
                 try {
                     const { data: detailResponse } = await got(item.link);
 
@@ -45,7 +44,7 @@ export const handler = async (ctx) => {
 
                     const description = $$('div.v_news_content').html();
 
-                    item.title = $$('div.article_title h1, h5').text();
+                    item.title = $$('div.article_title h1, .show01 > h5').text() || item.title;
                     item.description = description;
                     item.content = {
                         html: description,

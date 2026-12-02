@@ -4,9 +4,8 @@ import pMap from 'p-map';
 import type { DataItem, Language, Route } from '@/types';
 import cache from '@/utils/cache';
 import got from '@/utils/got';
-import { parseDate } from '@/utils/parse-date';
 import { getRouteLimit } from '@/utils/route-limit';
-import timezone from '@/utils/timezone';
+import { parseDate } from '@/utils/time';
 
 import shortcuts from './shortcuts';
 
@@ -54,7 +53,7 @@ export const route: Route = {
 | gjhzj-xmzn | gjhzj-csjg | gjhzj-pztz | gjhzj-jcjb | gjhzj-xxgk |`,
 };
 
-const currentPaths: Record<string, string> = {
+const currentPaths = {
     '/publish/portal0/tab440': '/p1/3381/2821/jjyw11.html',
     '/publish/portal0/tab442': '/p1/3381/2822/tzsm1.html',
     '/publish/portal0/tab445': '/p1/3381/2823/bmdt.html',
@@ -66,7 +65,9 @@ const currentPaths: Record<string, string> = {
     '/publish/portal0/tab1212': '/p1/2857/3203/glkxbtzgg.html',
     '/publish/portal0/tab1213': '/p1/2857/3204/glkxbzzcg.html',
     '/publish/portal0/tab1366': '/p1/2828/2833/jcjb.html',
-};
+} satisfies Record<string, string>;
+
+const isLegacyPath = (key: string): key is keyof typeof currentPaths => Object.hasOwn(currentPaths, key);
 
 async function handler(ctx) {
     const path = ctx.req.param('path');
@@ -84,7 +85,8 @@ async function handler(ctx) {
     }
 
     const rootUrl = 'https://www.nsfc.gov.cn';
-    thePath = currentPaths[thePath.replace(/\/$/, '') || '/publish/portal0/tab442'] ?? thePath;
+    const legacyPath = thePath.replace(/\/$/, '') || '/publish/portal0/tab442';
+    thePath = isLegacyPath(legacyPath) ? currentPaths[legacyPath] : thePath;
     const currentUrl = `${rootUrl}${thePath.endsWith('/more') ? `${thePath}.htm` : thePath}`;
 
     const { data: response } = await got(currentUrl);
@@ -107,12 +109,12 @@ async function handler(ctx) {
                 return {
                     title,
                     link: new URL($item.prop('href')!, currentUrl).href,
-                    ...(dateText && { pubDate: timezone(parseDate(dateText), 8) }),
+                    ...(dateText && { pubDate: parseDate(dateText, 8) }),
                 };
             });
 
         return {
-            title: `国家自然科学基金委员会 - ${$('.szyw, .sciences-content-right-title').first().text()}`,
+            title: `国家自然科学基金委员会 - ${$('.szyw, .sciences-content-right-title').text()}`,
             link: currentUrl,
             language: 'zh-CN' as const satisfies Language,
             item: await pMap(
@@ -129,7 +131,7 @@ async function handler(ctx) {
                             .text()
                             .match(/\bvar\s+ct\s*=\s*["'](\d+)["']/)?.[1];
                         content('#js_content img[data-src]').each((_, image) => {
-                            content(image).attr('src', content(image).attr('data-src')!);
+                            content(image).attr('src', content(image).attr('data-src'));
                         });
                         return {
                             ...item,
@@ -137,7 +139,7 @@ async function handler(ctx) {
                             description: content('.detail-p, .main-body, #js_content').html(),
                             author: content('.detail-introduce > div').eq(2).find('span').text() || content('#js_name').text() || undefined,
                             category: [content('.detail-introduce > div').eq(1).find('span').text()].filter(Boolean),
-                            ...(wechatTimestamp ? { pubDate: parseDate(wechatTimestamp, 'X') } : dateText && { pubDate: timezone(parseDate(dateText), 8) }),
+                            ...(wechatTimestamp ? { pubDate: parseDate(wechatTimestamp, 'X') } : dateText && { pubDate: parseDate(dateText, 8) }),
                         };
                     });
                 },

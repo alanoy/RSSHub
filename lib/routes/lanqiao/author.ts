@@ -1,10 +1,10 @@
-import MarkdownIt from 'markdown-it';
 import pMap from 'p-map';
 
 import type { Route } from '@/types';
 import cache from '@/utils/cache';
 import got from '@/utils/got';
-import { parseDate } from '@/utils/parse-date';
+import MarkdownIt from '@/utils/markdown-it';
+import { parseDate } from '@/utils/time';
 
 import utils from './utils';
 
@@ -58,10 +58,10 @@ async function handler(ctx) {
 
     const data = response.data.results; // The source API response data.
 
-    const md = new MarkdownIt();
+    const md = MarkdownIt();
     const items = await pMap(
         data,
-        async (item: Record<string, unknown>) => {
+        async (item: { id: number }) => {
             const course = await cache.tryGet(`lanqiao:course:${item.id}`, async () => {
                 const courseResponse = await got({
                     method: 'get',
@@ -70,13 +70,13 @@ async function handler(ctx) {
                 return courseResponse.data;
             });
             return {
-                ...item,
+                id: String(item.id),
                 title: course.name,
                 description: utils.courseDesc(course.picture_url, md.render(course.long_description || course.description || '')),
                 author: course.teacher.name,
                 category: course.tags,
                 pubDate: course.open_time ? parseDate(course.open_time) : undefined,
-                updated: course.updated_time ? parseDate(course.updated_time) : undefined,
+                updated: parseDate(course.updated_time),
                 link: `https://www.lanqiao.cn/courses/${course.id}/`,
             };
         },

@@ -3,8 +3,9 @@ import { load } from 'cheerio';
 import type { Language, Route } from '@/types';
 import cache from '@/utils/cache';
 import got from '@/utils/got';
-import { parseDate } from '@/utils/parse-date';
+import ofetch from '@/utils/ofetch';
 import { getRouteLimit } from '@/utils/route-limit';
+import { parseDate } from '@/utils/time';
 
 import { renderDescription } from './templates/description';
 
@@ -65,7 +66,7 @@ async function handler(ctx) {
 
     let items = response.list.slice(0, limit).map((item) => ({
         title: item.title,
-        link: item.extra.topic_url,
+        link: item.extra.topic_url.replace(/\/\/(?:www\.|m\.)?jinse\.(?:com(?:\.cn)?|cn)(?=\/)/, '//www.jinse.com.cn'),
         description: renderDescription({
             images:
                 item.extra.thumbnails_pics.length > 0
@@ -77,7 +78,7 @@ async function handler(ctx) {
         }),
         author: item.extra.nickname,
         guid: `jinse${/\/lives\//.test(item.extra.topic_url) ? '-lives' : ''}-${item.extra.topic_id}`,
-        pubDate: parseTimestamp(item.extra.published_at),
+        pubDate: parseDate(item.extra.published_at, 'X'),
         upvotes: item.extra.up_counts ?? 0,
         downvotes: item.extra.down_counts ?? 0,
         comments: item.extra.comment_count ?? 0,
@@ -106,11 +107,11 @@ async function handler(ctx) {
         )
     );
 
-    const { data: currentResponse } = await got(currentUrl);
+    const currentResponse = await ofetch.raw<string>(currentUrl, { redirect: 'manual' });
+    const metadataHtml = currentResponse.status === 200 ? (currentResponse._data ?? '') : '';
+    const $ = load(metadataHtml);
 
-    const $ = load(currentResponse);
-
-    const author = $('meta[name="author"]').prop('content');
+    const author = $('meta[name="author"]').prop('content') || '金色财经';
     const image = $('a.js-logoBox img').prop('src');
     const iconHref = $('link[rel="favicon"]').prop('href');
     const icon = iconHref ? new URL(iconHref, rootUrl).href : undefined;
@@ -120,16 +121,11 @@ async function handler(ctx) {
         title: `${author} - ${Object.hasOwn(categories, category) ? categories[category] : category}`,
         link: currentUrl,
         description: $('meta[name="description"]').prop('content'),
-        language: $('html').prop('lang') as Language,
+        language: ($('html').prop('lang') || 'zh-CN') as Language,
         image,
         icon,
         logo: icon,
         subtitle: $('meta[name="keywords"]').prop('content'),
         author,
     };
-}
-
-function parseTimestamp(value?: number | string): Date | undefined {
-    const date = value !== undefined && value !== null && value !== '' ? parseDate(value, 'X') : undefined;
-    return date && Number.isFinite(date.getTime()) ? date : undefined;
 }

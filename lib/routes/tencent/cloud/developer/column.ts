@@ -1,18 +1,31 @@
 import { load } from 'cheerio';
 import { escapeAttribute, escapeText } from 'entities';
-import MarkdownIt from 'markdown-it';
 import { FetchError } from 'ofetch';
 import pMap from 'p-map';
 
-import CaptchaError from '@/errors/types/captcha';
 import type { Route } from '@/types';
 import cache from '@/utils/cache';
+import MarkdownIt from '@/utils/markdown-it';
 import ofetch from '@/utils/ofetch';
-import { parseDate } from '@/utils/parse-date';
+import { parseDate } from '@/utils/time';
 
 const PAGE = 1;
 const PAGE_SIZE = 20;
-const markdown = new MarkdownIt({ html: true });
+const markdown = MarkdownIt({ html: true });
+const challengePattern = /(?:WTKkN|bOYDu|wyeCN)['"]?:\s*\d+/g;
+
+async function fetchWithAntiBot(url: string, cookie = ''): Promise<string> {
+    const response = await ofetch<string>(url, { headers: { cookie } });
+    const matches = response.match(challengePattern);
+    if (matches && !cookie) {
+        let status = 0;
+        for (const match of matches) {
+            status += Number(match.split(':', 2)[1]);
+        }
+        return fetchWithAntiBot(url, `__tst_status=${status}#;`);
+    }
+    return response;
+}
 
 interface Article {
     articleId: number;
@@ -46,7 +59,7 @@ interface RichNode {
 
 const renderRichContent = (node: RichNode): string => {
     const attrs = node.attrs ?? {};
-    const content = (node.content ?? []).map(renderRichContent).join('');
+    const content = (node.content ?? []).map((child) => renderRichContent(child)).join('');
     if (node.type === 'text') {
         return (node.marks ?? []).reduce(
             (text, mark) => {
@@ -54,6 +67,8 @@ const renderRichContent = (node: RichNode): string => {
                 switch (mark.type) {
                     case 'bold':
                         return `<strong>${text}</strong>`;
+                    case 'italic':
+                        return `<em>${text}</em>`;
                     case 'code':
                         return `<code>${text}</code>`;
                     case 'link':
@@ -93,6 +108,8 @@ const renderRichContent = (node: RichNode): string => {
         }
         case 'paragraph':
             return `<p>${content}</p>`;
+        case 'blockquote':
+            return `<blockquote>${content}</blockquote>`;
         case 'bulletList':
             return `<ul>${content}</ul>`;
         case 'listItem':
@@ -115,10 +132,7 @@ interface ArticlePage {
 }
 
 const getArticleContent = async (link: string): Promise<string> => {
-    const html = await ofetch<string>(link);
-    if (html.includes('EO_Bot_Ssid')) {
-        throw new CaptchaError('The article page requires source verification.');
-    }
+    const html = await fetchWithAntiBot(link);
     const $ = load(html);
     const body = $('.mod-content__markdown');
     if (body.text() || body.find('img,video,audio').length) {

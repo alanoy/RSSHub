@@ -4,8 +4,9 @@ import type { Context } from 'hono';
 import type { DataItem, Route } from '@/types';
 import cache from '@/utils/cache';
 import ofetch from '@/utils/ofetch';
-import { parseDate } from '@/utils/parse-date';
-import timezone from '@/utils/timezone';
+import { parseDate } from '@/utils/time';
+
+const articleHosts = new Set(['gcxy.cug.edu.cn', 'wenming.cug.edu.cn']);
 
 export const route: Route = {
     path: '/gcxy/:type?',
@@ -52,7 +53,7 @@ async function handler(ctx: Context) {
                 return {
                     title: a.attr('title')!,
                     link: new URL(a.attr('href')!, host + url).href,
-                    pubDate: timezone(parseDate($item.find('span.news-date').text()), 8),
+                    pubDate: parseDate($item.find('span.news-date').text(), 8),
                 };
             });
         return { name, items };
@@ -65,7 +66,7 @@ async function handler(ctx: Context) {
     const items = await Promise.all(
         articles.map((item) =>
             cache.tryGet(item.link!, async () => {
-                if (new URL(item.link!).hostname === 'gcxy.cug.edu.cn') {
+                if (articleHosts.has(new URL(item.link!).hostname)) {
                     const response = await ofetch(item.link!);
                     item.description = load(response)('.v_news_content').html();
                 }

@@ -1,11 +1,9 @@
 import { load } from 'cheerio';
 import { renderToString } from 'hono/jsx/dom/server';
-import { base32 } from 'rfc4648';
 
 import cache from '@/utils/cache';
 import ofetch from '@/utils/ofetch';
-import { parseDate } from '@/utils/parse-date';
-import timezone from '@/utils/timezone';
+import { parseDate } from '@/utils/time';
 
 import Zaobao from './zaobao';
 
@@ -25,8 +23,8 @@ export const parseList = async (
     resultList: Array<{
         title: string;
         description?: string;
-        pubDate: Date;
-        updated?: Date;
+        pubDate?: Temporal.Instant;
+        updated?: Temporal.Instant;
         link: string;
         category?: string[];
         author?: Array<{ name: string; url?: string }>;
@@ -61,7 +59,7 @@ export const parseList = async (
                     return {
                         title: isSingapore ? $item.text().trim() : ($item.attr('title')?.trim() as string),
                         link: href,
-                        pubDate: timezone($item.next().text().trim().includes(':') ? parseDate($item.next().text().trim(), 'HH:mm') : parseDate($item.next().text().trim(), 'MM月DD日'), 8),
+                        pubDate: $item.next().text().trim().includes(':') ? parseDate($item.next().text().trim(), 'HH:mm', 8) : parseDate($item.next().text().trim(), 'MM月DD日', 8),
                     };
                 }
                 const response = await ofetch.raw(new URL(href, origin).href);
@@ -129,36 +127,6 @@ export const parseList = async (
         title,
         resultList,
     };
-};
-
-export const orderContent = (parent) => {
-    const sortedChildren = parent
-        .children()
-        .toArray()
-        .toSorted((a, b) => {
-            const index = Buffer.from(base32.parse('GM======')).toString(); // substring(3)
-            a = Buffer.from(
-                base32.parse(
-                    parent
-                        .find((element) => a(element))
-                        .data('s')
-                        .slice(index)
-                )
-            ).toString();
-            b = Buffer.from(
-                base32.parse(
-                    parent
-                        .find((element) => b(element))
-                        .data('s')
-                        .slice(index)
-                )
-            ).toString();
-            return a - b;
-        });
-    for (const [i, e] of sortedChildren.entries()) {
-        parent.find((element) => e(element)).attr('s', i);
-        parent.append(e);
-    }
 };
 
 export interface ImageData {

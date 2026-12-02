@@ -4,7 +4,7 @@ import pMap from 'p-map';
 import type { DataItem, Language, Route } from '@/types';
 import cache from '@/utils/cache';
 import got from '@/utils/got';
-import { parseDate } from '@/utils/parse-date';
+import { parseDate } from '@/utils/time';
 
 const languages = {
     english: 'https://sputniknews.com',
@@ -39,7 +39,7 @@ const languages = {
     portuguese: 'https://br.sputniknews.com',
 };
 
-const languageCodes: Record<string, Language> = {
+const languageCodes = {
     english: 'en',
     spanish: 'es',
     german: 'de',
@@ -56,7 +56,8 @@ const languageCodes: Record<string, Language> = {
     japanese: 'ja',
     chinese: 'zh-CN',
     portuguese: 'pt-br',
-};
+} satisfies Record<string, Language>;
+const isLanguageCodeKey = (key: string): key is keyof typeof languageCodes => Object.hasOwn(languageCodes, key);
 
 export const route: Route = {
     path: '/:category?/:language?',
@@ -82,9 +83,9 @@ export const route: Route = {
 
 Categories for Chinese site:
 
-| 新闻 | 中国  | 俄罗斯 | 国际            | 俄中关系                 | 评论    |
-| ---- | ----- | ------ | --------------- | ------------------------ | ------- |
-| news | china | russia | category\\_guoji | russia\\_china\\_relations | opinion |
+| 新闻 | 中国  | 俄罗斯 | 国际           | 俄中关系               | 评论    |
+| ---- | ----- | ------ | -------------- | ---------------------- | ------- |
+| news | china | russia | category_guoji | russia_china_relations | opinion |
 
 Language
 
@@ -168,10 +169,7 @@ async function handler(ctx) {
                 content('div.article__article-info[data-type="article"]').remove();
 
                 content('img[data-srcset]').each((_, image) => {
-                    const srcset = content(image).attr('data-srcset');
-                    if (srcset) {
-                        content(image).attr('srcset', srcset);
-                    }
+                    content(image).attr('srcset', content(image).attr('data-srcset'));
                 });
 
                 return { pubDate, category, description: content('.article').html() };
@@ -184,7 +182,7 @@ async function handler(ctx) {
     return {
         title: `${category} - Sputnik News`,
         link: `${rootUrl}/${category}`,
-        language: languageCodes[language] ?? 'other',
+        language: isLanguageCodeKey(language) ? languageCodes[language] : ('other' as const),
         item: items,
     };
 }

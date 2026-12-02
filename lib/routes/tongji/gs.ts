@@ -1,11 +1,11 @@
-import { type Cheerio, load } from 'cheerio';
+import { load } from 'cheerio';
 import pMap from 'p-map';
 
 import type { Route } from '@/types';
 import cache from '@/utils/cache';
 import got from '@/utils/got';
-import { parseDate } from '@/utils/parse-date';
-import timezone from '@/utils/timezone';
+import { parseDate } from '@/utils/time';
+import { fetchArticle, WeChatMpError } from '@/utils/wechat-mp';
 
 export const route: Route = {
     path: '/gs',
@@ -31,18 +31,21 @@ export const route: Route = {
     url: 'gs.tongji.edu.cn/tzgg.htm',
 };
 async function getNoticeContent(link: string) {
-    const response = await got(link);
-    const $ = load(response.body);
-    const main = $('.v_news_content').first();
-    const content = main.length ? main : $('#vsb_content');
-    const attachments = mapElements(
-        content
-            .closest('form')
-            .find('ul')
-            .filter((_, element) => !content.find(element).length && $(element).find('a[href*="news.DownloadAttachUrl"]').length > 0),
-        (_, element) => $.html(element)
-    ).join('');
-    return { description: (content.html() ?? '') + attachments || undefined };
+    if (new URL(link).origin === 'https://mp.weixin.qq.com') {
+        const { description } = await fetchArticle(link);
+        return { description };
+    }
+    const { body } = await got(link);
+    const $ = load(body);
+    const content = $('.v_news_content');
+    const attachments = content
+        .closest('form')
+        .find('ul')
+        .filter((_, element) => content.toArray().every((node) => !$.contains(node, element)) && $(element).find('a[href*="news.DownloadAttachUrl"]').length > 0)
+        .toArray()
+        .map((element) => $.html(element))
+        .join('');
+    return { description: (content.html() ?? '') + attachments };
 }
 async function handler() {
     const baseUrl = 'https://gs.tongji.edu.cn';
@@ -57,9 +60,23 @@ async function handler() {
             const linkRaw = $(item).find('a').attr('href');
             const link = linkRaw!.startsWith('http') ? linkRaw : `${baseUrl}/${linkRaw}`;
             const pubDate = $(item).find('span').text();
-            return { title, link, pubDate: timezone(parseDate(pubDate, 'YYYY-MM-DD'), 8) };
+            return { title, link, pubDate: parseDate(pubDate, 'YYYY-MM-DD', 8) };
         });
-    const itemsWithContent = await pMap(items, async (item) => ({ ...item, ...(await cache.tryGet(`tongji:gs:article:${item.link}`, () => getNoticeContent(item.link!))) }), { concurrency: 3 });
+    const itemsWithContent = await pMap(
+        items,
+        async (item) => {
+            try {
+                const detail = await cache.tryGet(`tongji:gs:public-body:v1:${item.link}`, () => getNoticeContent(item.link!));
+                return { ...item, ...detail };
+            } catch (error) {
+                if (error instanceof WeChatMpError) {
+                    return item;
+                }
+                throw error;
+            }
+        },
+        { concurrency: 3, stopOnError: false }
+    );
     return {
         title: '同济大学研究生院',
         link: baseUrl,
@@ -69,7 +86,4 @@ async function handler() {
         logo: 'https://upload.wikimedia.org/wikipedia/zh/f/f8/Tongji_University_Emblem.svg',
         item: itemsWithContent,
     };
-}
-function mapElements<T, U>(selection: Cheerio<T>, mapper: (index: number, node: T) => U | U[] | null | undefined): U[] {
-    return selection.toArray().flatMap((node, index) => mapper(index, node) ?? []);
 }

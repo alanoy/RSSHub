@@ -3,7 +3,7 @@ import { renderToString } from 'hono/jsx/dom/server';
 
 import InvalidParameterError from '@/errors/types/invalid-parameter';
 import type { Route } from '@/types';
-import ofetch from '@/utils/ofetch';
+import { getPlaywrightPage } from '@/utils/playwright';
 
 const rankings = {
     power: 'bi_annual/power_rank',
@@ -29,8 +29,25 @@ export const route: Route = {
     name: 'Novel rankings',
     maintainers: ['DIYgod'],
     radar: [{ source: ['webnovel.com/ranking'], target: '/ranking' }],
+    features: { requirePuppeteer: true, antiCrawler: true },
     handler,
 };
+
+async function fetchRanking(link: string) {
+    const { page, destroy } = await getPlaywrightPage(link, {
+        closeTimeout: 0,
+        gotoConfig: { waitUntil: 'domcontentloaded', timeout: 20000 },
+        onBeforeLoad: async (page) => {
+            await page.route('**/*', (route) => (route.request().resourceType() === 'document' ? route.continue() : route.abort()));
+        },
+    });
+    try {
+        await page.waitForSelector('.j_rank_wrapper section', { state: 'attached', timeout: 15000 });
+        return await page.content();
+    } finally {
+        await destroy();
+    }
+}
 
 async function handler(ctx) {
     const type = ctx.req.param('type') ?? 'power';
@@ -38,7 +55,7 @@ async function handler(ctx) {
         throw new InvalidParameterError(`Unknown ranking. Supported types: ${Object.keys(rankings).join(', ')}.`);
     }
     const link = `https://www.webnovel.com/ranking/novel/${rankings[type]}`;
-    const response = await ofetch(link);
+    const response = await fetchRanking(link);
     const $ = load(response);
     return {
         title: `WebNovel - ${type} ranking`,
@@ -47,19 +64,18 @@ async function handler(ctx) {
             .toArray()
             .map((element) => {
                 const book = $(element);
-                const title = book.find('h3 a').first();
-                const image = book.find('img').first().attr('data-original') ?? book.find('img').first().attr('src');
+                const title = book.find('h3 a');
                 return {
                     title: title.text(),
                     link: new URL(title.attr('href')!, link).href,
-                    author: book.find('strong.c_l').last().text() || undefined,
+                    author: book.find('strong.c_l').text(),
                     category: book
                         .find('a[href^="/tags/"], a[href^="/stories/"]')
                         .toArray()
                         .map((tag) => $(tag).attr('title') ?? $(tag).text()),
                     description: renderToString(
                         <>
-                            {image && <img src={new URL(image, link).href} alt="" />}
+                            <img src={book.find('img').attr('data-original')} alt="" />
                             <p>{title.closest('h3').next('p').text()}</p>
                         </>
                     ),

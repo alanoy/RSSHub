@@ -1,12 +1,11 @@
 import { load } from 'cheerio';
 import { escapeUTF8 } from 'entities/escape';
+import pMap from 'p-map';
 
 import type { DataItem, Route } from '@/types';
 import cache from '@/utils/cache';
-import logger from '@/utils/logger';
 import ofetch from '@/utils/ofetch';
-import { parseDate } from '@/utils/parse-date';
-import timezone from '@/utils/timezone';
+import { parseDate } from '@/utils/time';
 
 export const route: Route = {
     path: '/topic/:id',
@@ -34,6 +33,13 @@ interface TopicDoc {
     tags?: string[];
 }
 
+const getArticleDescription = (link: string) =>
+    cache.tryGet(`modb:topic:article-body:v1:${link}`, async () => {
+        const response = await ofetch(link);
+        const $ = load(response);
+        return { description: $('div.editor-content-styl.article-style').html() };
+    });
+
 async function handler(ctx) {
     const baseUrl = 'https://www.modb.pro';
     const topicId = ctx.req.param('id');
@@ -44,37 +50,30 @@ async function handler(ctx) {
             columnId: topicId,
         },
     });
-    const list = response.list.flatMap((item): Array<DataItem & { link: string }> => {
-        const doc: TopicDoc | undefined = item.type === 0 ? item.knowledge : item.type === 1 ? item.dbDoc : undefined;
-        if (!doc?.title || item.rid === undefined || item.rid === null) {
-            logger.error(`Unsupported or incomplete topic entry of type ${item.type}`);
-            return [];
-        }
+    const list: Array<DataItem & { link: string }> = response.list.map((item) => {
+        const doc: TopicDoc = item.type === 0 ? item.knowledge : item.dbDoc;
         const baseLink = `${baseUrl}/${item.type === 0 ? 'db' : 'doc'}`;
 
-        return [
-            {
-                title: doc.title,
-                link: `${baseLink}/${item.rid}`,
-                pubDate: timezone(parseDate(item.createdTime), 8),
-                author: doc.createdByName,
-                category: doc.tags,
-                description: item.type === 1 ? `${doc.imageUrl ? `<img src="${escapeUTF8(doc.imageUrl)}">` : ''}${doc.brief ? `<p>${escapeUTF8(doc.brief).replaceAll('\n', '<br>')}</p>` : ''}` : undefined,
-            },
-        ];
+        return {
+            title: doc.title,
+            link: `${baseLink}/${item.rid}`,
+            pubDate: parseDate(item.createdTime, 8),
+            author: doc.createdByName,
+            category: doc.tags,
+            description: item.type === 1 ? `${doc.imageUrl ? `<img src="${escapeUTF8(doc.imageUrl)}">` : ''}${doc.brief ? `<p>${escapeUTF8(doc.brief).replaceAll('\n', '<br>')}</p>` : ''}` : undefined,
+        };
     });
 
-    const items = await Promise.all(
-        list.map((item) =>
-            item.description === undefined
-                ? cache.tryGet(item.link, async () => {
-                      const response = await ofetch(item.link);
-                      const $ = load(response);
-                      item.description = $('div.editor-content-styl.article-style').first().html();
-                      return item;
-                  })
-                : item
-        )
+    const items = await pMap(
+        list,
+        async (item) => {
+            if (item.description !== undefined) {
+                return item;
+            }
+            const details = await getArticleDescription(item.link);
+            return { ...item, ...details };
+        },
+        { concurrency: 3 }
     );
 
     return {

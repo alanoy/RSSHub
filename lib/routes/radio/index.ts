@@ -1,12 +1,16 @@
 import type { Route } from '@/types';
 import got from '@/utils/got';
-import { parseDate } from '@/utils/parse-date';
+import { getRouteLimit } from '@/utils/route-limit';
+import { parseDate } from '@/utils/time';
 
 import { renderDescription } from './templates/description';
 
+const types = { mp3: 'audio/mpeg', mp4: 'audio/mp4', m4a: 'audio/mp4', m3u8: 'application/vnd.apple.mpegurl' } satisfies Record<string, string>;
+const isAudioExtension = (key: string): key is keyof typeof types => Object.hasOwn(types, key);
+
 export const getAudioType = (url: string) => {
-    const types: Record<string, string | undefined> = { mp3: 'audio/mpeg', mp4: 'audio/mp4', m4a: 'audio/mp4', m3u8: 'application/vnd.apple.mpegurl' };
-    return types[new URL(url).pathname.split('.').pop()?.toLowerCase() ?? ''];
+    const extension = new URL(url).pathname.split('.').pop()?.toLowerCase() ?? '';
+    return isAudioExtension(extension) ? types[extension] : undefined;
 };
 
 export const route: Route = {
@@ -38,8 +42,7 @@ export const route: Route = {
 
 async function handler(ctx) {
     const id = ctx.req.param('id');
-    const requestedLimit = Number(ctx.req.query('limit'));
-    const size = Number.isFinite(requestedLimit) && Math.floor(requestedLimit) > 0 ? Math.floor(requestedLimit) : 100;
+    const size = getRouteLimit(ctx, 100);
 
     const rootUrl = 'https://www.radio.cn';
     const apiRootUrl = 'http://tacc.radio.cn';

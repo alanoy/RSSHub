@@ -5,7 +5,7 @@ import { config } from '@/config';
 import ConfigNotFoundError from '@/errors/types/config-not-found';
 import type { Route } from '@/types';
 import got from '@/utils/got';
-import { parseRelativeDate } from '@/utils/parse-date';
+import { parseRelativeDate } from '@/utils/time';
 
 const webUrl = 'https://www.manhuagui.com/user/book/shelf/1';
 
@@ -39,7 +39,7 @@ export const route: Route = {
     url: 'www.mhgui.com/user/book/shelf',
     description: `::: tip
 个人订阅需要自建
-环境变量需要添加 MHGUI\\_COOKIE
+环境变量需要添加 MHGUI_COOKIE
 :::`,
 };
 
@@ -63,22 +63,28 @@ async function handler() {
 
     const item = $('.dy_content_li')
         .toArray()
-        .map((item) => {
+        .flatMap((item) => {
             const imageUrl = $(item).find('img').attr('src');
-            const chapterTitle = $(item).find('.co_1.c_space').first().text();
             const title = $(item).find('img').attr('alt');
-            const link = $(item).find('.co_1.c_space').first().children().attr('href');
+            const chapter = $(item).find('.co_1.c_space').first();
+            const href = chapter.children('a[href]').attr('href');
+            const itemLink = href ? URL.parse(href, webUrl) : undefined;
+            if (!title || !/\S/.test(title) || !imageUrl || !itemLink || !['http:', 'https:'].includes(itemLink.protocol)) {
+                return [];
+            }
+
+            const chapterTitle = chapter.text();
             const description = renderToString(
                 <>
                     <h1>{chapterTitle}</h1>
                     <img src={imageUrl} />
                 </>
             );
-            const pubDate = $(item).find('.co_1.c_space').first().next().text().trim();
+            const pubDate = chapter.next().text().trim();
             const publishDate = pubDate ? parseRelativeDate(pubDate) : undefined;
             const single = {
-                title: title!,
-                link,
+                title,
+                link: itemLink.href,
                 description,
                 pubDate: publishDate,
             };

@@ -1,6 +1,6 @@
 import { renderToString } from 'hono/jsx/dom/server';
 
-import { parseDate } from '@/utils/parse-date';
+import { parseDate } from '@/utils/time';
 
 const handleDescription = (item) => {
     const posterPath = item.poster_path ?? item.still_path;
@@ -38,4 +38,4 @@ const MEDIA_TYPE_TO_ITEM_HANDLE = {
     movie: handleMovieItem,
 };
 
-export { handleDescription, handleMovieItem, handleTVShowItem, MEDIA_TYPE_TO_ITEM_HANDLE };
+export { handleDescription, handleMovieItem, MEDIA_TYPE_TO_ITEM_HANDLE };

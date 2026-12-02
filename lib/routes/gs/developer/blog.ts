@@ -2,7 +2,7 @@ import { load } from 'cheerio';
 
 import type { Data, Route } from '@/types';
 import ofetch from '@/utils/ofetch';
-import { parseDate } from '@/utils/parse-date';
+import { parseDate } from '@/utils/time';
 
 export const route: Route = {
     path: '/developer/blog',
@@ -35,38 +35,30 @@ interface BlogCard {
     title: string;
     url: string;
     authors?: string;
-    description?: string;
-    publishedDate?: string;
+    description: string;
+    publishedDate: string;
 }
 
-function isBlogCard(value: unknown): value is BlogCard {
-    if (!value || typeof value !== 'object') {
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+function isBlogCard(value: JsonValue): value is BlogCard & { [key: string]: JsonValue } {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
         return false;
     }
-    const card = value as Record<string, unknown>;
-    return typeof card.title === 'string' && typeof card.url === 'string' && card.url.startsWith('/posts/');
+    return typeof value.title === 'string' && typeof value.url === 'string' && value.url.startsWith('/posts/');
 }
 
-function findBlogCards(value: unknown): BlogCard[] {
+function findBlogCards(value: JsonValue): BlogCard[] {
     if (!value || typeof value !== 'object') {
         return [];
     }
     if (Array.isArray(value)) {
-        return value.flatMap(findBlogCards);
+        return value.flatMap((entry) => findBlogCards(entry));
     }
-    const data = value as Record<string, unknown>;
-    if (Array.isArray(data.cards) && data.cards.every(isBlogCard)) {
-        return data.cards;
+    if (Array.isArray(value.cards) && value.cards.every(isBlogCard)) {
+        return value.cards;
     }
-    return Object.values(data).flatMap(findBlogCards);
-}
-
-function parsePublishedDate(value: unknown) {
-    if (typeof value !== 'string' || !value) {
-        return;
-    }
-    const date = parseDate(value);
-    return Number.isNaN(date.getTime()) ? undefined : date;
+    return Object.values(value).flatMap((entry) => findBlogCards(entry));
 }
 
 async function handlerRoute(): Promise<Data> {
@@ -86,9 +78,9 @@ async function handlerRoute(): Promise<Data> {
             return {
                 title: card.title,
                 link,
-                author: typeof card.authors === 'string' && card.authors ? card.authors : undefined,
-                description: typeof card.description === 'string' ? card.description : undefined,
-                pubDate: parsePublishedDate(card.publishedDate),
+                author: card.authors,
+                description: card.description,
+                pubDate: parseDate(card.publishedDate, 'MMMM D, YYYY'),
             };
         });
 

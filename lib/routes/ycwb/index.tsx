@@ -5,8 +5,10 @@ import pMap from 'p-map';
 import type { DataItem, Route } from '@/types';
 import cache from '@/utils/cache';
 import got from '@/utils/got';
-import { parseDate } from '@/utils/parse-date';
-import timezone from '@/utils/timezone';
+import { parseDate } from '@/utils/time';
+import { isOnSite } from '@/utils/valid-host';
+
+import { getAcwScV2ByArg1 } from '../5eplay/utils';
 
 export const route: Route = {
     path: '/:node',
@@ -16,7 +18,7 @@ export const route: Route = {
     features: {
         requireConfig: false,
         requirePuppeteer: false,
-        antiCrawler: false,
+        antiCrawler: true,
         supportBT: false,
         supportPodcast: false,
         supportScihub: false,
@@ -64,28 +66,24 @@ async function handler(ctx) {
                 ) : null}
             </>
         ),
-        pubDate: getPublicationDate(item.PUBTIME),
+        pubDate: parseDate(item.PUBTIME, 8),
         link: item.PUBURL,
-        category: typeof item.NODENAME === 'string' && item.NODENAME.trim() ? [item.NODENAME] : undefined,
+        category: [item.NODENAME],
     }));
     const nodeName = response.artiles[0]?.NODENAME ?? '';
     const items = await pMap(
         list,
         async (item) => {
-            let details: ArticleDetails;
-            try {
-                details = await cache.tryGet(`ycwb:article:v3:${item.link}`, () => fetchArticleDetails(item.link));
-            } catch (error) {
-                if (!(error instanceof ArticleVerificationError)) {
-                    throw error;
-                }
-                details = { description: '', nodeLinks: [] };
+            // only follow links on the site itself
+            if (!isOnSite(item.link, 'ycwb.com')) {
+                return { item, nodeLinks: [] };
             }
+            const details = await cache.tryGet(`ycwb:article:v4:${item.link}`, () => fetchArticleDetails(item.link));
             return { item: { ...item, description: details.description || item.description, author: details.author }, nodeLinks: details.nodeLinks };
         },
         { concurrency: 3, stopOnError: false }
     );
-    const nodeLink = items.flatMap((entry) => entry.nodeLinks).find((entry) => entry.name === nodeName && entry.link)?.link;
+    const nodeLink = items.flatMap((entry) => entry.nodeLinks).find((entry) => entry.name === nodeName)?.link;
     return {
         title: `羊城晚报金羊网 - ${nodeName}`,
         link: nodeLink || 'https://www.ycwb.com/',
@@ -96,18 +94,18 @@ type ArticleDetails = Pick<DataItem, 'author'> & {
     description: string;
     nodeLinks: Array<{
         name: string;
-        link: string;
+        link?: string;
     }>;
 };
-class ArticleVerificationError extends Error {}
+
 async function fetchArticleDetails(link: string): Promise<ArticleDetails> {
-    const { data } = await got({ method: 'get', url: link });
-    const $ = load(data);
-    const article = $('.main_article');
-    if (!article.length && $('script').text().includes('acw_sc__v2')) {
-        throw new ArticleVerificationError(`Article verification required: ${link}`);
+    let { data } = await got({ method: 'get', url: link });
+    const arg1 = data.match(/var arg1='(.*?)'/)?.[1];
+    if (arg1) {
+        ({ data } = await got({ method: 'get', url: link, headers: { cookie: `acw_sc__v2=${getAcwScV2ByArg1(arg1)}` } }));
     }
-    if (!article.length) {
+    const $ = load(data);
+    if (!$('.main_article').length) {
         throw new Error(`Unable to find main article content: ${link}`);
     }
     let author: string | undefined;
@@ -123,7 +121,7 @@ async function fetchArticleDetails(link: string): Promise<ArticleDetails> {
         if (!authorMatch) {
             return;
         }
-        author = authorMatch[1].trim() ? authorMatch[1] : undefined;
+        author = authorMatch[1] || undefined;
         element.data = element.data.replace(authorMatch[0], '');
         if (!element.data) {
             $(element).remove();
@@ -131,36 +129,12 @@ async function fetchArticleDetails(link: string): Promise<ArticleDetails> {
     });
     const nodeLinks = $('.path a')
         .toArray()
-        .map((element) => ({ name: $(element).text(), link: $(element).attr('href') ?? '' }));
+        .map((element) => ({ name: $(element).text(), link: $(element).attr('href') }));
     $('span, br, p').removeAttr('style').removeAttr('class');
-    $('img').removeAttr('style').removeAttr('class').removeAttr('placement').removeAttr('data-toggle').removeAttr('trigger').removeAttr('referrerpolicy');
+    $('img').removeAttr('style').removeAttr('class').removeAttr('placement').removeAttr('data-toggle').removeAttr('trigger');
     $('.space10, .ddf').remove();
     return { description: $('.main_article').html() ?? '', author, nodeLinks };
 }
-function getPublicationDate(value: unknown) {
-    if (!((typeof value === 'string' && value.trim()) || (typeof value === 'number' && Number.isFinite(value)))) {
-        return;
-    }
-    const date = parseDate(value);
-    return Number.isFinite(date.getTime()) ? timezone(date, 8) : undefined;
-}
-function isImageUrl(value: unknown): value is string {
-    if (typeof value !== 'string' || !value) {
-        return false;
-    }
-    try {
-        const url = new URL(value);
-        return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password;
-    } catch {
-        return false;
-    }
-}
-function getPictureUrls(picLinks: unknown, pictures: unknown): string[] {
-    if (isImageUrl(picLinks)) {
-        return [picLinks];
-    }
-    if (!Array.isArray(pictures)) {
-        return [];
-    }
-    return [...new Set(pictures.map((picture) => (picture && typeof picture === 'object' ? picture.attpath : undefined)).filter(isImageUrl))];
+function getPictureUrls(picLinks: string, pictures: Array<{ attpath: string }>): string[] {
+    return picLinks ? [picLinks] : [...new Set(pictures.map((picture) => picture.attpath))];
 }

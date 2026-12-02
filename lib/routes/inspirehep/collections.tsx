@@ -4,8 +4,9 @@ import { renderToString } from 'hono/jsx/dom/server';
 import type { Route } from '@/types';
 import ofetch from '@/utils/ofetch';
 import { getRouteLimit } from '@/utils/route-limit';
+import { parseDate } from '@/utils/time';
 
-import { baseUrl, parseRecordDate } from './utils';
+import { baseUrl } from './utils';
 
 interface CollectionRecord {
     id: string;
@@ -38,17 +39,17 @@ interface CollectionRecord {
     };
 }
 
-const collectionNames: Record<string, string> = {
+const collectionNames = {
     jobs: 'Jobs',
     seminars: 'Seminars',
     conferences: 'Conferences',
     institutions: 'Institutions',
     experiments: 'Experiments',
     journals: 'Journals',
-};
+} satisfies Record<string, string>;
 
 export const route: Route = {
-    path: '/:collection{jobs|seminars|conferences|institutions|experiments|journals}/:q?',
+    path: '/:collection{(?:jobs|seminars|conferences|institutions|experiments|journals)}/:q?',
     name: 'Collection Search',
     categories: ['journal'],
     example: '/inspirehep/jobs',
@@ -70,7 +71,7 @@ export const route: Route = {
 };
 
 async function handler(ctx) {
-    const collection = ctx.req.param('collection');
+    const collection: keyof typeof collectionNames = ctx.req.param('collection');
     const q = ctx.req.param('q');
     const limit = getRouteLimit(ctx, 25);
     const sort = collection === 'jobs' ? 'mostrecent' : ['seminars', 'conferences'].includes(collection) ? 'datedesc' : undefined;
@@ -99,8 +100,8 @@ async function handler(ctx) {
                     `${collectionNames[collection]} ${record.id}`,
                 link: `${baseUrl}/${collection}/${record.id}`,
                 guid: `${collection}:${record.id}`,
-                pubDate: parseRecordDate(record.created),
-                updated: parseRecordDate(record.updated),
+                pubDate: parseDate(record.created),
+                updated: parseDate(record.updated),
                 author: metadata.speakers?.map((speaker) => speaker.name).join(', '),
                 category: metadata.inspire_categories?.map((category) => category.term) ?? metadata.project_type ?? metadata.institution_type ?? metadata.ranks,
                 description: renderToString(

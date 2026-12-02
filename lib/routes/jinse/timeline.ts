@@ -4,8 +4,9 @@ import type { Language, Route } from '@/types';
 import { ViewType } from '@/types';
 import cache from '@/utils/cache';
 import got from '@/utils/got';
-import { parseDate } from '@/utils/parse-date';
+import ofetch from '@/utils/ofetch';
 import { getRouteLimit } from '@/utils/route-limit';
+import { parseDate } from '@/utils/time';
 
 import { renderDescription } from './templates/description';
 
@@ -95,7 +96,7 @@ async function handler(ctx) {
             }),
             author: item.author.nickname,
             guid: `jinse${/\/lives\//.test(item.jump_url) ? '-lives' : ''}-${item.id}`,
-            pubDate: parseTimestamp(item.published_at),
+            pubDate: parseDate(item.published_at, 'X'),
             upvotes: item.up_counts ?? 0,
             downvotes: item.down_counts ?? 0,
             comments: item.comment_count ?? 0,
@@ -125,11 +126,11 @@ async function handler(ctx) {
         )
     );
 
-    const { data: currentResponse } = await got(currentUrl);
+    const currentResponse = await ofetch.raw<string>(currentUrl, { redirect: 'manual' });
+    const metadataHtml = currentResponse.status === 200 ? (currentResponse._data ?? '') : '';
+    const $ = load(metadataHtml);
 
-    const $ = load(currentResponse);
-
-    const author = $('meta[name="author"]').prop('content');
+    const author = $('meta[name="author"]').prop('content') || '金色财经';
     const image = $('a.js-logoBox img').prop('src');
     const iconHref = $('link[rel="favicon"]').prop('href');
     const icon = iconHref ? new URL(iconHref, rootUrl).href : undefined;
@@ -139,16 +140,11 @@ async function handler(ctx) {
         title: `${author} - ${category}`,
         link: currentUrl,
         description: $('meta[name="description"]').prop('content'),
-        language: $('html').prop('lang') as Language,
+        language: ($('html').prop('lang') || 'zh-CN') as Language,
         image,
         icon,
         logo: icon,
         subtitle: $('meta[name="keywords"]').prop('content'),
         author,
     };
-}
-
-function parseTimestamp(value?: number | string): Date | undefined {
-    const date = value !== undefined && value !== null && value !== '' ? parseDate(value, 'X') : undefined;
-    return date && Number.isFinite(date.getTime()) ? date : undefined;
 }

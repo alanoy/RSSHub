@@ -1,10 +1,11 @@
+import type { CheerioAPI } from 'cheerio';
 import { load } from 'cheerio';
 import pMap from 'p-map';
 
 import cache from '@/utils/cache';
 import got from '@/utils/got';
-import { parseDate } from '@/utils/parse-date';
 import parser from '@/utils/rss-parser';
+import { parseDate } from '@/utils/time';
 
 const processFeed = (i, $, link) => {
     const title = $('h1').text();
@@ -43,6 +44,22 @@ const processFeed = (i, $, link) => {
     return { content, author, title };
 };
 
+const processQuiz = ($: CheerioAPI) => {
+    const questions = $('#mbagym-container .gym-slides')
+        .children('span')
+        .filter((_, element) => $(element).find('.quizlist').length > 0);
+    if (questions.length === 0) {
+        return;
+    }
+
+    questions.find('style, .pagetitle').remove();
+    questions.find('[onclick]').removeAttr('onclick');
+    return questions
+        .toArray()
+        .map((element) => $.html(element))
+        .join('');
+};
+
 const getData = async ({ site = 'www', channel }) => {
     let feed;
 
@@ -59,10 +76,10 @@ const getData = async ({ site = 'www', channel }) => {
         feed = await parser.parseURL(`https://${site}.ftchinese.com/rss/feed`);
     }
 
-    const candidates: Array<{ title: string; link: string; pubDate?: Date; description?: string; author?: string }> = feed.items.map((item) => ({
+    const candidates: Array<{ title: string; link: string; pubDate?: Temporal.Instant; description?: string; author?: string }> = feed.items.map((item) => ({
         ...item,
         link: item.link.replace('http://', 'https://'),
-        pubDate: item.pubDate ? parseDate(item.pubDate) : undefined,
+        pubDate: parseDate(item.pubDate),
     }));
     const items = await pMap(
         candidates,
@@ -76,9 +93,17 @@ const getData = async ({ site = 'www', channel }) => {
                     results.push(processFeed(i, $, item.link));
                 }
 
-                item.title = results[0].title;
-                item.description = results.map((result) => result.content).join('');
-                item.author = results[0].author;
+                if (results.length > 0) {
+                    item.title = results[0].title;
+                    item.description = results.map((result) => result.content).join('');
+                    item.author = results[0].author;
+                } else {
+                    const quizContent = processQuiz($);
+                    if (!quizContent) {
+                        throw new Error(`FT Chinese page did not contain a supported public article or quiz: ${item.link}`);
+                    }
+                    item.description = quizContent;
+                }
                 return item;
             }),
         { concurrency: 1 }

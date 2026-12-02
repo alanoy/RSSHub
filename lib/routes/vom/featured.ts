@@ -4,17 +4,18 @@ import pMap from 'p-map';
 import type { DataItem, Language, Route } from '@/types';
 import cache from '@/utils/cache';
 import got from '@/utils/got';
-import { parseDate } from '@/utils/parse-date';
+import { parseDate } from '@/utils/time';
 
 const baseUrl = 'http://www.vom.mn';
-const languages: Record<string, Language> = {
+const languages = {
     en: 'en',
     ja: 'ja',
     // The shared Language union does not include the site's ISO 639 code for Mongolian.
     mn: 'mn' as Language,
     ru: 'ru',
     zh: 'zh',
-};
+} satisfies Record<string, Language>;
+const isLanguageKey = (key: string): key is keyof typeof languages => Object.hasOwn(languages, key);
 
 export const route: Route = {
     path: '/featured/:lang?',
@@ -62,7 +63,7 @@ async function handler(ctx) {
     return {
         title: $('meta[name=description]').attr('content')!,
         link: `${baseUrl}/${lang}`,
-        language: languages[lang],
+        language: isLanguageKey(lang) ? languages[lang] : undefined,
         image: 'http://www.vom.mn/dist/images/vom-logo.png',
         item: items,
     };
@@ -78,7 +79,7 @@ async function fetchArticle(link: string): Promise<ArticleDetails> {
     const pubDate = parseDate($('.vom-news-show-meta .right').prev().text());
     const category = $('.vom-news-show-meta .uk-button-text').text();
     $('.uk-article-title, .uk-text-meta, article .uk-grid-small').remove();
-    return { title, author, pubDate, category, description: $('article').html() ?? undefined };
+    return { title, author, pubDate, category, description: $('article').html() };
 }
 
 async function getArticle(link: string): Promise<DataItem> {

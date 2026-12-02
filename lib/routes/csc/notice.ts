@@ -6,10 +6,9 @@ import InvalidParameterError from '@/errors/types/invalid-parameter';
 import type { Data, DataItem, Route } from '@/types';
 import cache from '@/utils/cache';
 import ofetch from '@/utils/ofetch';
-import { parseDate } from '@/utils/parse-date';
 import { getPlaywrightPage } from '@/utils/playwright';
 import { getRouteLimit } from '@/utils/route-limit';
-import timezone from '@/utils/timezone';
+import { parseDate } from '@/utils/time';
 
 const baseUrl = 'https://www.csc.edu.cn';
 
@@ -66,6 +65,8 @@ export const route: Route = {
 | lxtz     | xmzl         | wtjd         | lqgg     | xwzx     | xwgg     |`,
 };
 
+type CookieHeaders = { cookie: string };
+
 async function handler(ctx: Context): Promise<Data> {
     const { type = 'lxtz' } = ctx.req.param();
     const limit = getRouteLimit(ctx, 10);
@@ -80,7 +81,7 @@ async function handler(ctx: Context): Promise<Data> {
         gotoConfig: { waitUntil: 'domcontentloaded' },
     });
     let html: string;
-    let headers: { cookie: string };
+    let headers: CookieHeaders;
     try {
         await page.waitForSelector('.list-a li');
         html = await page.content();
@@ -101,7 +102,7 @@ async function handler(ctx: Context): Promise<Data> {
             return {
                 title: a.attr('title')!,
                 link: new URL(a.attr('href')!, baseUrl).href,
-                pubDate: timezone(parseDate($item.find('span').text()), 8),
+                pubDate: parseDate($item.find('span').text(), 8),
             };
         });
 

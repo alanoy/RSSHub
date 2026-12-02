@@ -32,7 +32,9 @@ export const route: Route = {
 
 ::: warning
 Personalized recommendations require the cookie value after logging in, so only self-hosting is supported. See the configuration module on the deployment page for details.
-:::`,
+:::
+
+When Medium blocks article pages, their publicly visible previews may be returned.`,
 };
 
 async function handler(ctx) {
@@ -52,9 +54,7 @@ async function handler(ctx) {
         throw new ConfigNotFoundError(`Medium 用户 ${user} 的 Cookie 无效或已过期`);
     }
 
-    const urls: string[] = posts.items.map((data) => data.post.mediumUrl);
-
-    const parsedArticles = await pMap(urls, (url) => parseArticle(ctx, url), { concurrency: 3 });
+    const parsedArticles = await pMap(posts.items, ({ post }) => parseArticle(ctx, post.mediumUrl, { cookie, post }), { concurrency: 3 });
 
     return {
         title: `${user} Medium Following Tag ${tag}`,
