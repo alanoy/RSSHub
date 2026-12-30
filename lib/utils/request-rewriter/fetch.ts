@@ -15,7 +15,7 @@ import limitResponseSize from '@/utils/request-rewriter/limit-response-size';
 import { publicLookup, publicOnly as publicOnlyInterceptor } from '@/utils/request-rewriter/public-only';
 
 const limiter = new RateLimiterMemory({
-    points: 10,
+    points: config.requestMaxPerSecond,
     duration: 1,
     execEvenly: true,
 });
@@ -63,6 +63,12 @@ const removeToken = async () => {
         }
     }
 };
+
+// Bun replaces the bare name `undici` with a stand-in that silently ignores proxies and the check of private addresses.
+// The build bundles the real package (see tsdown.config.ts). Refuse to start without it.
+if (typeof undici.Agent.prototype.compose !== 'function') {
+    throw new TypeError('RSSHub got a stand-in for undici that ignores PROXY_URI and the check of private addresses. On Bun, run the build output: bun dist/index.mjs');
+}
 
 undici.setGlobalDispatcher(
     new undici.Agent({
